@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <mfapi.h>
 #include <mfvirtualcamera.h>
+#include <olectl.h>
 #include <strsafe.h>
 #include <new>
 #include "VirtualCamera.h"
