@@ -1,4 +1,24 @@
-"build": {
+{
+  "name": "flipfaces-desktop",
+  "productName": "FlipFaces",
+  "version": "1.0.0",
+  "description": "FlipFaces Desktop Studio & Windows 11 Virtual Camera",
+  "main": "src/main/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win nsis --x64",
+    "pack": "electron-builder --dir --x64"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9",
+    "koffi": "^2.9.2"
+  },
+  "devDependencies": {
+    "electron": "^35.1.5",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
     "appId": "com.flipfaces.desktop",
     "productName": "FlipFaces",
     "copyright": "Copyright © 2026 FlipFaces",
@@ -55,3 +75,4 @@
       }
     ]
   }
+}
