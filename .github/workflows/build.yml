@@ -36,6 +36,14 @@ jobs:
         working-directory: app
         run: npm install
 
+      - name: Generate Windows icon.ico from icon.svg
+        working-directory: app
+        shell: pwsh
+        run: |
+          npx --yes sharp-cli -i build/icon.svg -o build/icon-256.png resize 256 256
+          npx --yes png-to-ico build/icon-256.png > build/icon.ico
+          Remove-Item build/icon-256.png
+
       - name: Build FlipFaces Windows Installer (.exe)
         working-directory: app
         env:
