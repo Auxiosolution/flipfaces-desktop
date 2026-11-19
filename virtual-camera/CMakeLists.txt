@@ -8,7 +8,6 @@ add_library(FlipFacesCamera SHARED
     src/dllmain.cpp
     src/VirtualCameraSource.cpp
     src/VirtualCameraStream.cpp
-    src/FlipFacesCamera.def
 )
 
 target_include_directories(FlipFacesCamera PRIVATE src)
@@ -18,6 +17,13 @@ target_compile_definitions(FlipFacesCamera PRIVATE
     _UNICODE
     WIN32_LEAN_AND_MEAN
     NOMINMAX
+)
+
+target_link_options(FlipFacesCamera PRIVATE
+    "/EXPORT:DllCanUnloadNow,PRIVATE"
+    "/EXPORT:DllGetClassObject,PRIVATE"
+    "/EXPORT:DllRegisterServer,PRIVATE"
+    "/EXPORT:DllUnregisterServer,PRIVATE"
 )
 
 target_link_libraries(FlipFacesCamera PRIVATE
