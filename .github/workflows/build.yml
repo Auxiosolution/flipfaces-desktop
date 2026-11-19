@@ -19,8 +19,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
-          cache: 'npm'
-          cache-dependency-path: 'app/package.json'
 
       - name: Compile FlipFacesCamera.dll (C++ Media Foundation)
         run: |
@@ -49,10 +47,6 @@ jobs:
         with:
           name: FlipFaces-Windows-Release
           path: |
-            app/dist/FlipFaces-Setup-*.exe
-            app/dist/FlipFaces-Setup-*.exe.blockmap
-            app/dist/latest.yml
-          if-no-files-found: error
             app/dist/FlipFaces-Setup-*.exe
             app/dist/FlipFaces-Setup-*.exe.blockmap
             app/dist/latest.yml
