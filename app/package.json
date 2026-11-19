@@ -29,6 +29,7 @@
     "files": [
       "src/**/*",
       "build/icon.svg",
+      "build/icon.ico",
       "package.json"
     ],
     "extraResources": [
@@ -51,7 +52,7 @@
           "arch": ["x64"]
         }
       ],
-      "icon": "build/icon.svg",
+      "icon": "build/icon.ico",
       "artifactName": "FlipFaces-Setup-${version}.${ext}",
       "requestedExecutionLevel": "asInvoker",
       "signAndEditExecutable": true
@@ -65,8 +66,8 @@
       "createStartMenuShortcut": true,
       "shortcutName": "FlipFaces",
       "include": "build/installer.nsh",
-      "installerIcon": "build/icon.svg",
-      "uninstallerIcon": "build/icon.svg"
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
     },
     "publish": [
       {
