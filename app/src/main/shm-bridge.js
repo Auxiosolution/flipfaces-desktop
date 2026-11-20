@@ -1,73 +1,90 @@
 const koffi = require('koffi');
 
-const kernel32 = koffi.load('kernel32.dll');
-
-const INVALID_HANDLE_VALUE = -1;
-const PAGE_READWRITE = 0x04;
-const FILE_MAP_ALL_ACCESS = 0x000F001F;
-const EVENT_MODIFY_STATE = 0x0002;
-
-const CreateFileMappingW = kernel32.func('void* __stdcall CreateFileMappingW(void* hFile, void* lpAttributes, uint32 flProtect, uint32 dwMaximumSizeHigh, uint32 dwMaximumSizeLow, str16 lpName)');
-const MapViewOfFile = kernel32.func('void* __stdcall MapViewOfFile(void* hFileMappingObject, uint32 dwDesiredAccess, uint32 dwFileOffsetHigh, uint32 dwFileOffsetLow, uintptr dwNumberOfBytesToMap)');
-const UnmapViewOfFile = kernel32.func('bool __stdcall UnmapViewOfFile(void* lpBaseAddress)');
-const CloseHandle = kernel32.func('bool __stdcall CloseHandle(void* hObject)');
-const CreateEventW = kernel32.func('void* __stdcall CreateEventW(void* lpEventAttributes, bool bManualReset, bool bInitialState, str16 lpName)');
-const SetEvent = kernel32.func('bool __stdcall SetEvent(void* hEvent)');
-
-// Shared memory layout (must match virtual-camera/src/SharedFrameBuffer.h):
-// Header (64 bytes):
-//   uint32 magic        (0x46464331 = 'FFC1')
-//   uint32 version      (1)
-//   uint32 width        (1280)
-//   uint32 height       (720)
-//   uint32 stride       (1280 * 4)
-//   uint32 state        (0 = idle/standby, 1 = live active frame)
-//   uint64 frameIndex   (monotonic frame counter)
-//   uint64 timestampQpc (timestamp ms)
-//   uint8  reserved[24]
-// Payload:
-//   width * height * 4 bytes (BGRA8888, top-down)
-
-const HEADER_SIZE = 64;
 const WIDTH = 1280;
 const HEIGHT = 720;
-const STRIDE = WIDTH * 4;
-const PAYLOAD_SIZE = STRIDE * HEIGHT;
-const TOTAL_SIZE = HEADER_SIZE + PAYLOAD_SIZE;
-const MAGIC = 0x46464331;
+const CHANNELS = 4; // BGRA
+const PAYLOAD_SIZE = WIDTH * HEIGHT * CHANNELS; // 3,686,400 bytes
+const HEADER_SIZE = 32;
+const TOTAL_SHM_SIZE = HEADER_SIZE + PAYLOAD_SIZE;
+
+const SHM_NAME = 'Local\\FlipFacesVirtualCamSHM_v1';
+const MAGIC = 0x4646434D; // 'FFCM'
+const VERSION = 1;
+
+const FILE_MAP_ALL_ACCESS = 0x000F001F;
+const PAGE_READWRITE = 0x04;
+const INVALID_HANDLE_VALUE = -1;
+
+let kernel32 = null;
+let CreateFileMappingW = null;
+let MapViewOfFile = null;
+let UnmapViewOfFile = null;
+let CloseHandle = null;
+let RtlMoveMemory = null;
+
+function ensureBindings() {
+  if (kernel32) return;
+  kernel32 = koffi.load('kernel32.dll');
+  CreateFileMappingW = kernel32.func('void * __stdcall CreateFileMappingW(intptr_t hFile, void *lpAttributes, uint32_t flProtect, uint32_t dwMaximumSizeHigh, uint32_t dwMaximumSizeLow, const char16_t *lpName)');
+  MapViewOfFile = kernel32.func('void * __stdcall MapViewOfFile(void *hFileMappingObject, uint32_t dwDesiredAccess, uint32_t dwFileOffsetHigh, uint32_t dwFileOffsetLow, size_t dwNumberOfBytesToMap)');
+  UnmapViewOfFile = kernel32.func('bool __stdcall UnmapViewOfFile(void *lpBaseAddress)');
+  CloseHandle = kernel32.func('bool __stdcall CloseHandle(void *hObject)');
+  RtlMoveMemory = kernel32.func('void __stdcall RtlMoveMemory(uint8_t *Destination, const uint8_t *Source, size_t Length)');
+}
 
 class VirtualCamSharedMemory {
   constructor() {
-    this.hMap = null;
-    this.view = null;
-    this.hEvent = null;
-    this.frameIndex = 0n;
-    this.initialized = false;
+    this.hMapFile = null;
+    this.rawView = null;
+    this.headerPtr = null;
+    this.payloadPtr = null;
+    this.headerBuf = Buffer.alloc(HEADER_SIZE);
+    this.headerView = new DataView(this.headerBuf.buffer, this.headerBuf.byteOffset, HEADER_SIZE);
+    this.frameCounter = 0n;
   }
 
   init() {
-    if (this.initialized) return true;
+    if (process.platform !== 'win32') return false;
+    if (this.payloadPtr) return true;
+
     try {
-      this.hMap = CreateFileMappingW(
+      ensureBindings();
+
+      this.hMapFile = CreateFileMappingW(
         INVALID_HANDLE_VALUE,
         null,
         PAGE_READWRITE,
         0,
-        TOTAL_SIZE,
-        'Local\\FlipFacesVirtualCamFrameV1'
+        TOTAL_SHM_SIZE,
+        SHM_NAME
       );
-      if (!this.hMap) return false;
-
-      this.view = MapViewOfFile(this.hMap, FILE_MAP_ALL_ACCESS, 0, 0, TOTAL_SIZE);
-      if (!this.view) {
-        CloseHandle(this.hMap);
-        this.hMap = null;
+      if (!this.hMapFile) {
+        console.error('[FlipFaces SHM] CreateFileMappingW returned null');
         return false;
       }
 
-      this.hEvent = CreateEventW(null, false, false, 'Local\\FlipFacesVirtualCamNewFrameV1');
-      this.initialized = true;
-      this.setIdle();
+      const view = MapViewOfFile(
+        this.hMapFile,
+        FILE_MAP_ALL_ACCESS,
+        0,
+        0,
+        TOTAL_SHM_SIZE
+      );
+      if (!view) {
+        console.error('[FlipFaces SHM] MapViewOfFile returned null');
+        CloseHandle(this.hMapFile);
+        this.hMapFile = null;
+        return false;
+      }
+
+      this.rawView = view;
+      const baseAddr = typeof view === 'bigint' ? view : koffi.address(view);
+
+      // Convert numeric addresses into typed pointers so koffi never receives a raw BigInt
+      this.headerPtr = koffi.as(baseAddr, 'uint8_t *');
+      this.payloadPtr = koffi.as(baseAddr + BigInt(HEADER_SIZE), 'uint8_t *');
+
+      this.writeHeader(0);
       return true;
     } catch (err) {
       console.error('[FlipFaces SHM] Init failed:', err);
@@ -75,55 +92,55 @@ class VirtualCamSharedMemory {
     }
   }
 
-  writeHeader(state) {
-    if (!this.view) return;
-    const hdr = Buffer.alloc(HEADER_SIZE);
-    hdr.writeUInt32LE(MAGIC, 0);
-    hdr.writeUInt32LE(1, 4);
-    hdr.writeUInt32LE(WIDTH, 8);
-    hdr.writeUInt32LE(HEIGHT, 12);
-    hdr.writeUInt32LE(STRIDE, 16);
-    hdr.writeUInt32LE(state, 20);
-    this.frameIndex += 1n;
-    hdr.writeBigUInt64LE(this.frameIndex, 24);
-    hdr.writeBigUInt64LE(BigInt(Date.now()), 32);
-    koffi.encode(this.view, 'uint8', Array.from(hdr), HEADER_SIZE);
-  }
+  writeHeader(activeState) {
+    if (!this.headerPtr) return;
+    this.headerView.setUint32(0, MAGIC, true);
+    this.headerView.setUint32(4, VERSION, true);
+    this.headerView.setUint32(8, WIDTH, true);
+    this.headerView.setUint32(12, HEIGHT, true);
+    this.headerView.setUint32(16, activeState, true);
+    this.headerView.setUint32(20, 0, true);
+    this.headerView.setBigUint64(24, this.frameCounter, true);
 
-  setIdle() {
-    if (!this.init()) return;
-    this.writeHeader(0);
-    if (this.hEvent) SetEvent(this.hEvent);
+    RtlMoveMemory(this.headerPtr, this.headerBuf, HEADER_SIZE);
   }
 
   pushFrame(bgraBuffer) {
-    if (!this.init()) return;
-    if (!Buffer.isBuffer(bgraBuffer) || bgraBuffer.length !== PAYLOAD_SIZE) return;
+    if (!this.payloadPtr && !this.init()) return;
+    if (!bgraBuffer || bgraBuffer.byteLength !== PAYLOAD_SIZE) return;
 
-    // Fast native memcpy directly into mapped virtual camera memory
-    const targetPtr = koffi.address(this.view) + BigInt(HEADER_SIZE);
-    koffi.encode(targetPtr, 'uint8_t', bgraBuffer, PAYLOAD_SIZE);
+    const src = bgraBuffer instanceof Uint8Array
+      ? bgraBuffer
+      : new Uint8Array(bgraBuffer);
+
+    RtlMoveMemory(this.payloadPtr, src, PAYLOAD_SIZE);
+    this.frameCounter += 1n;
     this.writeHeader(1);
-    if (this.hEvent) SetEvent(this.hEvent);
+  }
+
+  setIdle() {
+    if (!this.headerPtr) return;
+    this.writeHeader(0);
   }
 
   dispose() {
-    if (this.initialized) {
-      this.setIdle();
+    try {
+      if (this.headerPtr) {
+        this.setIdle();
+      }
+      if (this.rawView) {
+        UnmapViewOfFile(this.rawView);
+        this.rawView = null;
+      }
+      if (this.hMapFile) {
+        CloseHandle(this.hMapFile);
+        this.hMapFile = null;
+      }
+      this.headerPtr = null;
+      this.payloadPtr = null;
+    } catch (err) {
+      console.warn('[FlipFaces SHM] Dispose warning:', err.message);
     }
-    if (this.view) {
-      UnmapViewOfFile(this.view);
-      this.view = null;
-    }
-    if (this.hMap) {
-      CloseHandle(this.hMap);
-      this.hMap = null;
-    }
-    if (this.hEvent) {
-      CloseHandle(this.hEvent);
-      this.hEvent = null;
-    }
-    this.initialized = false;
   }
 }
 
