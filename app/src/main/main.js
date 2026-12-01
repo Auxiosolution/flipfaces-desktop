@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, Tray, Menu, nativeImage, dialog, session } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Tray, Menu, nativeImage, dialog, session, screen } = require('electron');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
@@ -150,18 +150,19 @@ app.commandLine.appendSwitch('enable-zero-copy');
 app.commandLine.appendSwitch('webrtc-max-cpu-consumption-percentage', '100');
 
 // ---------------------------------------------------------------------------
-// 5. Window Creation & Hardening
+// 5. Window Creation & Hardening (Responsive to Any PC Display)
 // ---------------------------------------------------------------------------
 function createMainWindow() {
   const winBuild = getWindowsBuild();
   const supportedOs = isWindows11OrNewer();
   const appIcon = nativeImage.createFromPath(path.join(__dirname, '../../build/icon.svg'));
+  const { width: screenW, height: screenH } = screen.getPrimaryDisplay().workAreaSize;
 
   mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 820,
-    minWidth: 960,
-    minHeight: 640,
+    width: Math.min(1280, Math.round(screenW * 0.92)),
+    height: Math.min(820, Math.round(screenH * 0.92)),
+    minWidth: 768,
+    minHeight: 540,
     title: 'FlipFaces',
     backgroundColor: '#0f172a',
     show: false,
@@ -248,6 +249,7 @@ function createMainWindow() {
   });
 
   mainWindow.once('ready-to-show', () => {
+    mainWindow.maximize();
     mainWindow.show();
     const startupUrl = extractProtocolUrl(process.argv);
     if (startupUrl) handleProtocolUrl(startupUrl);
