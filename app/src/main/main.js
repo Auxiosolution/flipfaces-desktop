@@ -150,16 +150,36 @@ app.commandLine.appendSwitch('enable-zero-copy');
 app.commandLine.appendSwitch('webrtc-max-cpu-consumption-percentage', '100');
 
 // ---------------------------------------------------------------------------
-// 5. Dynamic Screen Auto-Fit (Zoom + Responsive Layout Scaling)
+// 5. Dynamic Screen Auto-Fit (True Content Width & Height Scaling)
 // ---------------------------------------------------------------------------
-function applyAutoFitZoom() {
+async function applyAutoFitZoom() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  const [winW, winH] = mainWindow.getContentSize();
-  // Reference Studio canvas design bounds (1360x860)
-  const scaleX = winW / 1360;
-  const scaleY = winH / 860;
-  const targetZoom = Math.min(1.0, Math.max(0.65, Math.min(scaleX, scaleY)));
-  mainWindow.webContents.setZoomFactor(targetZoom);
+  try {
+    const [winW, winH] = mainWindow.getContentSize();
+    if (!winW || !winH) return;
+
+    // Reset to 1.0 briefly to measure true unscaled page bounds
+    mainWindow.webContents.setZoomFactor(1.0);
+    const dims = await mainWindow.webContents.executeJavaScript(`
+      (() => {
+        const body = document.body;
+        const doc = document.documentElement;
+        return {
+          w: Math.max(doc.scrollWidth, body ? body.scrollWidth : 0, 1280),
+          h: Math.max(doc.scrollHeight, body ? body.scrollHeight : 0, 820)
+        };
+      })()
+    `);
+
+    const scaleX = winW / dims.w;
+    const scaleY = winH / dims.h;
+    const targetZoom = Math.min(1.0, Math.max(0.5, Math.min(scaleX, scaleY) * 0.98));
+    mainWindow.webContents.setZoomFactor(targetZoom);
+  } catch {
+    const [winW, winH] = mainWindow.getContentSize();
+    const fallbackZoom = Math.min(1.0, Math.max(0.55, Math.min(winW / 1440, winH / 900)));
+    mainWindow.webContents.setZoomFactor(fallbackZoom);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -263,6 +283,7 @@ function createMainWindow() {
 
   mainWindow.webContents.on('did-finish-load', () => {
     applyAutoFitZoom();
+    setTimeout(() => applyAutoFitZoom(), 500);
   });
 
   mainWindow.on('resize', () => {
