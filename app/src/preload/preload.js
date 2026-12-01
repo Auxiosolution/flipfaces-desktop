@@ -99,16 +99,24 @@ window.addEventListener('DOMContentLoaded', () => {
       padding: 0 !important;
       box-sizing: border-box !important;
     }
+    *, *::before, *::after {
+      box-sizing: border-box !important;
+      min-width: 0 !important;
+    }
     body > div,
     #app,
     main {
+      width: 100% !important;
       max-width: 100vw !important;
+      height: 100vh !important;
       max-height: 100vh !important;
-      box-sizing: border-box !important;
+      overflow: hidden !important;
     }
     video, canvas {
       max-width: 100% !important;
-      max-height: 60vh !important;
+      max-height: 56vh !important;
+      width: auto !important;
+      height: auto !important;
       object-fit: contain !important;
     }
   `;
