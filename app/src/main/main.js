@@ -150,40 +150,7 @@ app.commandLine.appendSwitch('enable-zero-copy');
 app.commandLine.appendSwitch('webrtc-max-cpu-consumption-percentage', '100');
 
 // ---------------------------------------------------------------------------
-// 5. Dynamic Screen Auto-Fit (True Content Width & Height Scaling)
-// ---------------------------------------------------------------------------
-async function applyAutoFitZoom() {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  try {
-    const [winW, winH] = mainWindow.getContentSize();
-    if (!winW || !winH) return;
-
-    // Reset to 1.0 briefly to measure true unscaled page bounds
-    mainWindow.webContents.setZoomFactor(1.0);
-    const dims = await mainWindow.webContents.executeJavaScript(`
-      (() => {
-        const body = document.body;
-        const doc = document.documentElement;
-        return {
-          w: Math.max(doc.scrollWidth, body ? body.scrollWidth : 0, 1280),
-          h: Math.max(doc.scrollHeight, body ? body.scrollHeight : 0, 820)
-        };
-      })()
-    `);
-
-    const scaleX = winW / dims.w;
-    const scaleY = winH / dims.h;
-    const targetZoom = Math.min(1.0, Math.max(0.5, Math.min(scaleX, scaleY) * 0.98));
-    mainWindow.webContents.setZoomFactor(targetZoom);
-  } catch {
-    const [winW, winH] = mainWindow.getContentSize();
-    const fallbackZoom = Math.min(1.0, Math.max(0.55, Math.min(winW / 1440, winH / 900)));
-    mainWindow.webContents.setZoomFactor(fallbackZoom);
-  }
-}
-
-// ---------------------------------------------------------------------------
-// 6. Window Creation & Hardening
+// 5. Window Creation & Hardening (Clean Native Viewport Fitting)
 // ---------------------------------------------------------------------------
 function createMainWindow() {
   const winBuild = getWindowsBuild();
@@ -192,8 +159,8 @@ function createMainWindow() {
   const { width: screenW, height: screenH } = screen.getPrimaryDisplay().workAreaSize;
 
   mainWindow = new BrowserWindow({
-    width: Math.min(1280, Math.round(screenW * 0.94)),
-    height: Math.min(820, Math.round(screenH * 0.94)),
+    width: screenW,
+    height: screenH,
     minWidth: 768,
     minHeight: 540,
     title: 'FlipFaces',
@@ -281,18 +248,9 @@ function createMainWindow() {
     return { action: 'deny' };
   });
 
-  mainWindow.webContents.on('did-finish-load', () => {
-    applyAutoFitZoom();
-    setTimeout(() => applyAutoFitZoom(), 500);
-  });
-
-  mainWindow.on('resize', () => {
-    applyAutoFitZoom();
-  });
-
   mainWindow.once('ready-to-show', () => {
+    mainWindow.webContents.setZoomFactor(1.0);
     mainWindow.maximize();
-    applyAutoFitZoom();
     mainWindow.show();
     const startupUrl = extractProtocolUrl(process.argv);
     if (startupUrl) handleProtocolUrl(startupUrl);
@@ -319,7 +277,7 @@ function createMainWindow() {
 }
 
 // ---------------------------------------------------------------------------
-// 7. System Tray & Application Menu
+// 6. System Tray & Application Menu
 // ---------------------------------------------------------------------------
 function setupTrayAndMenu() {
   const iconPath = path.join(__dirname, '../../build/icon.svg');
@@ -336,10 +294,6 @@ function setupTrayAndMenu() {
           mainWindow.focus();
         }
       },
-    },
-    {
-      label: 'Reset Screen Fit',
-      click: () => applyAutoFitZoom(),
     },
     {
       label: 'Check for Updates',
@@ -372,8 +326,6 @@ function setupTrayAndMenu() {
         { label: 'Dashboard', click: () => mainWindow?.loadURL(`${APP_ORIGIN}/dashboard`) },
         { label: 'Wallet & Credits', click: () => mainWindow?.loadURL(`${APP_ORIGIN}/wallet`) },
         { type: 'separator' },
-        { label: 'Fit to Screen', accelerator: 'CmdOrCtrl+0', click: () => applyAutoFitZoom() },
-        { type: 'separator' },
         {
           label: 'Quit',
           accelerator: 'CmdOrCtrl+Q',
@@ -400,7 +352,7 @@ function setupTrayAndMenu() {
 }
 
 // ---------------------------------------------------------------------------
-// 8. Auto-Updater (reads https://flipfaces.com/downloads/latest.yml)
+// 7. Auto-Updater (reads https://flipfaces.com/downloads/latest.yml)
 // ---------------------------------------------------------------------------
 autoUpdater.autoDownload = true;
 autoUpdater.autoInstallOnAppQuit = true;
@@ -442,7 +394,7 @@ autoUpdater.on('update-downloaded', (info) => {
 });
 
 // ---------------------------------------------------------------------------
-// 9. IPC Handlers (Origin-Verified)
+// 8. IPC Handlers (Origin-Verified)
 // ---------------------------------------------------------------------------
 function assertOwnSender(event) {
   const senderUrl = event.senderFrame?.url || '';
@@ -492,7 +444,7 @@ ipcMain.handle('flipfaces:info', (event) => {
 });
 
 // ---------------------------------------------------------------------------
-// 10. App Lifecycle
+// 9. App Lifecycle
 // ---------------------------------------------------------------------------
 app.whenReady().then(() => {
   setupTrayAndMenu();
