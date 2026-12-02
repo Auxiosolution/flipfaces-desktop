@@ -80,45 +80,6 @@ contextBridge.exposeInMainWorld('flipfacesDesktop', {
   getInfo: () => ipcRenderer.invoke('flipfaces:info'),
 });
 
-// Enforce responsive viewport fit on /studio so no horizontal/vertical scrollbars appear
 window.addEventListener('DOMContentLoaded', () => {
   document.documentElement.classList.add('ff-desktop-app');
-
-  if (!window.location.pathname.startsWith('/studio')) return;
-
-  const style = document.createElement('style');
-  style.id = 'ff-desktop-autofit';
-  style.textContent = `
-    html, body {
-      width: 100vw !important;
-      max-width: 100vw !important;
-      height: 100vh !important;
-      max-height: 100vh !important;
-      overflow: hidden !important;
-      margin: 0 !important;
-      padding: 0 !important;
-      box-sizing: border-box !important;
-    }
-    *, *::before, *::after {
-      box-sizing: border-box !important;
-      min-width: 0 !important;
-    }
-    body > div,
-    #app,
-    main {
-      width: 100% !important;
-      max-width: 100vw !important;
-      height: 100vh !important;
-      max-height: 100vh !important;
-      overflow: hidden !important;
-    }
-    video, canvas {
-      max-width: 100% !important;
-      max-height: 56vh !important;
-      width: auto !important;
-      height: auto !important;
-      object-fit: contain !important;
-    }
-  `;
-  document.head.appendChild(style);
 });
