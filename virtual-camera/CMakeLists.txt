@@ -10,12 +10,17 @@ file(GLOB_RECURSE VCAM_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/*.h"
 )
 
-# Exclude any files inside the build directory
-list(FILTER VCAM_SOURCES EXCLUDE REGEX "${CMAKE_CURRENT_BINARY_DIR}/.*")
+list(FILTER VCAM_SOURCES EXCLUDE REGEX ".*[/\\\\]build[/\\\\].*")
+
+file(GLOB_RECURSE VCAM_DEF CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/*.def"
+)
+
+message(STATUS "FlipFacesCamera sources found: ${VCAM_SOURCES}")
 
 add_library(FlipFacesCamera SHARED
     ${VCAM_SOURCES}
-    "${CMAKE_CURRENT_SOURCE_DIR}/FlipFacesCamera.def"
+    ${VCAM_DEF}
 )
 
 target_include_directories(FlipFacesCamera PRIVATE
