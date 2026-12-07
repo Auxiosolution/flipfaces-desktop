@@ -146,7 +146,6 @@ STDAPI DllRegisterServer() {
             if (SUCCEEDED(hr) && vcam) {
                 hr = vcam->Start(nullptr);
             }
-            // vcam is released here BEFORE MFShutdown()
         }
         MFShutdown();
     }
