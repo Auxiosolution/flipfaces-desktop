@@ -6,7 +6,6 @@ const koffi = require('koffi');
 const { autoUpdater } = require('electron-updater');
 const { VirtualCamSharedMemory, WIDTH, HEIGHT, PAYLOAD_SIZE } = require('./shm-bridge');
 
-// Production default is strictly https://flipfaces.com; override only via env in local dev
 const APP_ORIGIN = (!app.isPackaged && process.env.FLIPFACES_URL)
   ? process.env.FLIPFACES_URL.replace(/\/+$/, '')
   : 'https://flipfaces.com';
@@ -184,7 +183,7 @@ app.commandLine.appendSwitch('enable-zero-copy');
 app.commandLine.appendSwitch('webrtc-max-cpu-consumption-percentage', '100');
 
 // ---------------------------------------------------------------------------
-// 5. Window Creation & Hardening (Clean Native Viewport Fitting)
+// 5. Window Creation & Hardening
 // ---------------------------------------------------------------------------
 function createMainWindow() {
   const winBuild = getWindowsBuild();
@@ -213,11 +212,9 @@ function createMainWindow() {
     },
   });
 
-  // Append FlipFacesDesktop/<version> to User-Agent so Laravel Device::inDesktopApp() activates
   const baseUA = mainWindow.webContents.getUserAgent();
   mainWindow.webContents.setUserAgent(`${baseUA} FlipFacesDesktop/${app.getVersion()}`);
 
-  // Grant webcam/mic permissions strictly to FlipFaces origin
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
     const url = webContents.getURL();
     const isOwn = url.startsWith(ALLOWED_ORIGIN);
@@ -234,7 +231,6 @@ function createMainWindow() {
     return false;
   });
 
-  // Guard top-level navigation
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (!isInternalAppUrl(url)) {
       event.preventDefault();
@@ -242,7 +238,6 @@ function createMainWindow() {
     }
   });
 
-  // Guard iframe navigation
   mainWindow.webContents.on('will-frame-navigate', (event) => {
     if (!event.isMainFrame && event.url && !event.url.startsWith('about:')) {
       try {
@@ -257,7 +252,6 @@ function createMainWindow() {
     }
   });
 
-  // Guard popups (allow Paystack checkout popup; open everything else in system browser)
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     const openerUrl = mainWindow.webContents.getURL();
     if (isAllowedPaymentPopup(url, openerUrl)) {
@@ -290,7 +284,6 @@ function createMainWindow() {
     if (startupUrl) handleProtocolUrl(startupUrl);
   });
 
-  // Minimize to tray while live or keep quick-access in tray
   mainWindow.on('close', (event) => {
     if (!isQuitting && tray) {
       event.preventDefault();
@@ -389,7 +382,7 @@ function setupTrayAndMenu() {
 }
 
 // ---------------------------------------------------------------------------
-// 7. Auto-Updater (reads https://flipfaces.com/downloads/latest.yml)
+// 7. Auto-Updater
 // ---------------------------------------------------------------------------
 autoUpdater.autoDownload = true;
 autoUpdater.autoInstallOnAppQuit = true;
@@ -432,7 +425,7 @@ autoUpdater.on('update-downloaded', (info) => {
 });
 
 // ---------------------------------------------------------------------------
-// 8. IPC Handlers (Origin-Verified)
+// 8. IPC Handlers
 // ---------------------------------------------------------------------------
 function assertOwnSender(event) {
   const senderUrl = event.senderFrame?.url || '';
@@ -441,7 +434,6 @@ function assertOwnSender(event) {
   }
 }
 
-// PKCE External Google Sign-In
 ipcMain.handle('flipfaces:start-browser-signin', async (event) => {
   assertOwnSender(event);
   const verifier = crypto.randomBytes(48).toString('base64url');
@@ -453,7 +445,6 @@ ipcMain.handle('flipfaces:start-browser-signin', async (event) => {
   return { started: true };
 });
 
-// Virtual Camera Frame Push (raw BGRA 1280x720 buffer)
 ipcMain.on('flipfaces:push-frame', (event, rawBuffer) => {
   if (!event.senderFrame?.url?.startsWith(ALLOWED_ORIGIN)) return;
   const buf = Buffer.isBuffer(rawBuffer) ? rawBuffer : Buffer.from(rawBuffer);
@@ -462,13 +453,11 @@ ipcMain.on('flipfaces:push-frame', (event, rawBuffer) => {
   }
 });
 
-// Virtual Camera Idle / Stop
 ipcMain.on('flipfaces:set-idle', (event) => {
   if (!event.senderFrame?.url?.startsWith(ALLOWED_ORIGIN)) return;
   shm.setIdle();
 });
 
-// App Metadata
 ipcMain.handle('flipfaces:info', (event) => {
   assertOwnSender(event);
   return {
