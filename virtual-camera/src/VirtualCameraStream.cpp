@@ -1,6 +1,9 @@
 #include "VirtualCamera.h"
+#include <sddl.h>
 #include <cstring>
 #include <new>
+
+#pragma comment(lib, "advapi32.lib")
 
 namespace flipfaces {
 
@@ -15,6 +18,9 @@ HRESULT VirtualCameraStream::Initialize() {
 
     hr = MFCreateAttributes(&streamAttributes_, 2);
     if (FAILED(hr)) return hr;
+
+    // Pre-create Global\ shared memory immediately when Frame Server initializes the camera
+    EnsureSharedMemoryOpen();
 
     Microsoft::WRL::ComPtr<IMFMediaType> mediaType;
     hr = MFCreateMediaType(&mediaType);
@@ -128,7 +134,22 @@ HRESULT VirtualCameraStream::Shutdown() {
 
 void VirtualCameraStream::EnsureSharedMemoryOpen() {
     if (mappedView_) return;
+
     hMap_ = OpenFileMappingW(FILE_MAP_READ, FALSE, kSharedMemName);
+    if (!hMap_) {
+        SECURITY_ATTRIBUTES sa = {};
+        sa.nLength = sizeof(sa);
+        sa.bInheritHandle = FALSE;
+        // Grant Everyone (WD) Generic Read/Write so user-session Electron can write frames
+        if (ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                L"D:(A;;GRGW;;;WD)", SDDL_REVISION_1, &sa.lpSecurityDescriptor, nullptr)) {
+            hMap_ = CreateFileMappingW(
+                INVALID_HANDLE_VALUE, &sa, PAGE_READWRITE, 0, kSharedMemTotalBytes, kSharedMemName
+            );
+            LocalFree(sa.lpSecurityDescriptor);
+        }
+    }
+
     if (hMap_) {
         mappedView_ = static_cast<const uint8_t*>(
             MapViewOfFile(hMap_, FILE_MAP_READ, 0, 0, kSharedMemTotalBytes)
