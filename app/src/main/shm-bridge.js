@@ -5,7 +5,7 @@ const HEIGHT = 720;
 const CHANNELS = 4; // BGRA
 const STRIDE = WIDTH * CHANNELS; // 5,120 bytes
 const PAYLOAD_SIZE = STRIDE * HEIGHT; // 3,686,400 bytes
-const HEADER_SIZE = 64; // Matches C++ kFrameHeaderBytes = 64
+const HEADER_SIZE = 64;
 const TOTAL_SHM_SIZE = HEADER_SIZE + PAYLOAD_SIZE;
 
 const GLOBAL_SHM_NAME = 'Global\\FlipFacesVirtualCamFrame';
@@ -56,11 +56,9 @@ class VirtualCamSharedMemory {
     try {
       ensureBindings();
 
-      // 1. Prefer opening the Global\ mapping created by FlipFacesCamera.dll inside Frame Server
       let handle = OpenFileMappingW(FILE_MAP_WRITE, false, GLOBAL_SHM_NAME);
       let openedGlobal = Boolean(handle);
 
-      // 2. Fallback: try creating Global\ directly (succeeds if elevated) or Local\ until VCam starts
       if (!handle) {
         handle = CreateFileMappingW(
           INVALID_HANDLE_VALUE,
@@ -74,7 +72,7 @@ class VirtualCamSharedMemory {
       }
 
       if (!handle) {
-        if (this.payloadPtr) return true; // Keep existing Local\ fallback until Global\ is available
+        if (this.payloadPtr) return true;
         handle = CreateFileMappingW(
           INVALID_HANDLE_VALUE,
           null,
@@ -103,7 +101,6 @@ class VirtualCamSharedMemory {
         return false;
       }
 
-      // Clean up any previous Local\ fallback if we just upgraded to Global\
       if (this.rawView) UnmapViewOfFile(this.rawView);
       if (this.hMapFile) CloseHandle(this.hMapFile);
 
@@ -125,16 +122,6 @@ class VirtualCamSharedMemory {
 
   writeHeader(activeState) {
     if (!this.headerPtr) return;
-    // Exact byte-for-byte match with C++ SharedFrameHeader (64 bytes):
-    // 0: magic (uint32)
-    // 4: version (uint32)
-    // 8: state (uint32)       -> 0 = idle, 1 = live
-    // 12: width (uint32)      -> 1280
-    // 16: height (uint32)     -> 720
-    // 20: stride (uint32)     -> 5120
-    // 24: frameIndex (uint64)
-    // 32: timestampHns (uint64)
-    // 40..63: reserved[24]
     this.headerView.setUint32(0, MAGIC, true);
     this.headerView.setUint32(4, VERSION, true);
     this.headerView.setUint32(8, activeState, true);
@@ -148,7 +135,6 @@ class VirtualCamSharedMemory {
   }
 
   pushFrame(bgraBuffer) {
-    // Re-attempt upgrading to Global\ if initially started before Frame Server created it
     if (!this.isGlobal) {
       this.init();
     }
