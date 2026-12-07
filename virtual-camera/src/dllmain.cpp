@@ -6,6 +6,7 @@
 #include <strsafe.h>
 #include <wrl/client.h>
 #include <atomic>
+#include <mutex>
 #include <new>
 #include "VirtualCamera.h"
 
@@ -19,6 +20,9 @@ using Microsoft::WRL::ComPtr;
 
 static HMODULE g_hModule = nullptr;
 static std::atomic<ULONG> g_dllRefCount{0};
+static std::mutex g_vcamLock;
+static ComPtr<IMFVirtualCamera> g_sessionVcam;
+static bool g_mfStarted = false;
 
 class ClassFactory final : public IClassFactory {
 public:
@@ -95,9 +99,6 @@ STDAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, void** ppv) {
 }
 
 STDAPI DllRegisterServer() {
-    HRESULT hrCo = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    bool shouldUninitCo = SUCCEEDED(hrCo);
-
     wchar_t clsidStr[64] = {};
     StringFromGUID2(CLSID_FlipFacesVirtualCamera, clsidStr, ARRAYSIZE(clsidStr));
 
@@ -106,7 +107,6 @@ STDAPI DllRegisterServer() {
 
     HKEY hKey = nullptr;
     if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, keyPath, 0, nullptr, 0, KEY_WRITE | KEY_WOW64_64KEY, nullptr, &hKey, nullptr) != ERROR_SUCCESS) {
-        if (shouldUninitCo) CoUninitialize();
         return SELFREG_E_CLASS;
     }
     RegSetValueExW(hKey, nullptr, 0, REG_SZ, reinterpret_cast<const BYTE*>(kCameraFriendlyName),
@@ -120,7 +120,6 @@ STDAPI DllRegisterServer() {
     GetModuleFileNameW(g_hModule, dllPath, ARRAYSIZE(dllPath));
 
     if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, inprocPath, 0, nullptr, 0, KEY_WRITE | KEY_WOW64_64KEY, nullptr, &hKey, nullptr) != ERROR_SUCCESS) {
-        if (shouldUninitCo) CoUninitialize();
         return SELFREG_E_CLASS;
     }
     RegSetValueExW(hKey, nullptr, 0, REG_SZ, reinterpret_cast<const BYTE*>(dllPath),
@@ -129,65 +128,69 @@ STDAPI DllRegisterServer() {
     RegSetValueExW(hKey, L"ThreadingModel", 0, REG_SZ, reinterpret_cast<const BYTE*>(threading), sizeof(threading));
     RegCloseKey(hKey);
 
-    HRESULT hr = MFStartup(MF_VERSION, MFSTARTUP_FULL);
-    if (SUCCEEDED(hr)) {
-        {
-            ComPtr<IMFVirtualCamera> vcam;
-            hr = MFCreateVirtualCamera(
-                MFVirtualCameraType_SoftwareCameraSource,
-                MFVirtualCameraLifetime_System,
-                MFVirtualCameraAccess_AllUsers,
-                kCameraFriendlyName,
-                clsidStr,
-                nullptr,
-                0,
-                &vcam
-            );
-            if (SUCCEEDED(hr) && vcam) {
-                hr = vcam->Start(nullptr);
-            }
-        }
-        MFShutdown();
-    }
-
-    if (shouldUninitCo) {
-        CoUninitialize();
-    }
-    return SUCCEEDED(hr) ? S_OK : hr;
+    return S_OK;
 }
 
 STDAPI DllUnregisterServer() {
-    HRESULT hrCo = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    bool shouldUninitCo = SUCCEEDED(hrCo);
-
     wchar_t clsidStr[64] = {};
     StringFromGUID2(CLSID_FlipFacesVirtualCamera, clsidStr, ARRAYSIZE(clsidStr));
-
-    if (SUCCEEDED(MFStartup(MF_VERSION, MFSTARTUP_FULL))) {
-        {
-            ComPtr<IMFVirtualCamera> vcam;
-            if (SUCCEEDED(MFCreateVirtualCamera(
-                    MFVirtualCameraType_SoftwareCameraSource,
-                    MFVirtualCameraLifetime_System,
-                    MFVirtualCameraAccess_AllUsers,
-                    kCameraFriendlyName,
-                    clsidStr,
-                    nullptr,
-                    0,
-                    &vcam)) && vcam) {
-                vcam->Stop();
-                vcam->Remove();
-            }
-        }
-        MFShutdown();
-    }
 
     wchar_t keyPath[256] = {};
     StringCchPrintfW(keyPath, ARRAYSIZE(keyPath), L"Software\\Classes\\CLSID\\%s", clsidStr);
     RegDeleteTreeW(HKEY_LOCAL_MACHINE, keyPath);
 
-    if (shouldUninitCo) {
-        CoUninitialize();
+    return S_OK;
+}
+
+extern "C" __declspec(dllexport) HRESULT __stdcall FlipFaces_StartVirtualCamera() {
+    std::lock_guard<std::mutex> guard(g_vcamLock);
+    if (g_sessionVcam) {
+        return S_OK;
+    }
+
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+
+    if (!g_mfStarted) {
+        HRESULT hrMf = MFStartup(MF_VERSION, MFSTARTUP_FULL);
+        if (FAILED(hrMf)) return hrMf;
+        g_mfStarted = true;
+    }
+
+    wchar_t clsidStr[64] = {};
+    StringFromGUID2(CLSID_FlipFacesVirtualCamera, clsidStr, ARRAYSIZE(clsidStr));
+
+    ComPtr<IMFVirtualCamera> vcam;
+    HRESULT hr = MFCreateVirtualCamera(
+        MFVirtualCameraType_SoftwareCameraSource,
+        MFVirtualCameraLifetime_Session,
+        MFVirtualCameraAccess_CurrentUser,
+        kCameraFriendlyName,
+        clsidStr,
+        nullptr,
+        0,
+        &vcam
+    );
+
+    if (SUCCEEDED(hr) && vcam) {
+        hr = vcam->Start(nullptr);
+        if (SUCCEEDED(hr)) {
+            g_sessionVcam = vcam;
+        }
+    }
+
+    return hr;
+}
+
+extern "C" __declspec(dllexport) HRESULT __stdcall FlipFaces_StopVirtualCamera() {
+    std::lock_guard<std::mutex> guard(g_vcamLock);
+    if (g_sessionVcam) {
+        g_sessionVcam->Stop();
+        g_sessionVcam->Remove();
+        g_sessionVcam.Reset();
+    }
+    if (g_mfStarted) {
+        MFShutdown();
+        g_mfStarted = false;
     }
     return S_OK;
 }
