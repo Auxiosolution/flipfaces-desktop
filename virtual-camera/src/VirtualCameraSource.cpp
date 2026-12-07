@@ -101,7 +101,6 @@ STDMETHODIMP VirtualCameraSource::Start(IMFPresentationDescriptor* pPresentation
     PropVariantClear(&varTime);
     if (FAILED(hr)) return hr;
 
-    // Queue MENewStream ONCE with the valid stream pointer
     Microsoft::WRL::ComPtr<IUnknown> unkStream;
     stream_.As(&unkStream);
 
