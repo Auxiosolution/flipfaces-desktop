@@ -27,18 +27,27 @@ HRESULT VirtualCameraSource::Initialize() {
     hr = MFCreatePresentationDescriptor(1, streams, &presentationDesc_);
     if (FAILED(hr)) return hr;
 
-    hr = presentationDesc_->SelectStream(0);
-    return hr;
+    return presentationDesc_->SelectStream(0);
 }
 
 STDMETHODIMP VirtualCameraSource::QueryInterface(REFIID riid, void** ppv) {
     if (!ppv) return E_POINTER;
-    if (riid == IID_IUnknown || riid == IID_IMFMediaEventGenerator ||
-        riid == IID_IMFMediaSource || riid == IID_IMFMediaSourceEx) {
+
+    if (riid == IID_IUnknown ||
+        riid == IID_IMFMediaEventGenerator ||
+        riid == IID_IMFMediaSource ||
+        riid == IID_IMFMediaSourceEx) {
         *ppv = static_cast<IMFMediaSourceEx*>(this);
         AddRef();
         return S_OK;
     }
+
+    if (riid == IID_IMFGetService) {
+        *ppv = static_cast<IMFGetService*>(this);
+        AddRef();
+        return S_OK;
+    }
+
     *ppv = nullptr;
     return E_NOINTERFACE;
 }
@@ -92,18 +101,19 @@ STDMETHODIMP VirtualCameraSource::Start(IMFPresentationDescriptor* pPresentation
     PropVariantClear(&varTime);
     if (FAILED(hr)) return hr;
 
+    // Queue MENewStream ONCE with the valid stream pointer
     Microsoft::WRL::ComPtr<IUnknown> unkStream;
     stream_.As(&unkStream);
-    hr = QueueEvent(MENewStream, GUID_NULL, S_OK, nullptr);
-    if (SUCCEEDED(hr)) {
-        PROPVARIANT varStream;
-        PropVariantInit(&varStream);
-        varStream.vt = VT_UNKNOWN;
-        varStream.punkVal = unkStream.Get();
-        varStream.punkVal->AddRef();
-        eventQueue_->QueueEventParamVar(MENewStream, GUID_NULL, S_OK, &varStream);
-        PropVariantClear(&varStream);
-    }
+
+    PROPVARIANT varStream;
+    PropVariantInit(&varStream);
+    varStream.vt = VT_UNKNOWN;
+    varStream.punkVal = unkStream.Get();
+    varStream.punkVal->AddRef();
+
+    hr = eventQueue_->QueueEventParamVar(MENewStream, GUID_NULL, S_OK, &varStream);
+    PropVariantClear(&varStream);
+    if (FAILED(hr)) return hr;
 
     return stream_->Start();
 }
@@ -142,6 +152,12 @@ STDMETHODIMP VirtualCameraSource::GetStreamAttributes(DWORD dwStreamIdentifier, 
 
 STDMETHODIMP VirtualCameraSource::SetD3DManager(IUnknown*) {
     return S_OK;
+}
+
+STDMETHODIMP VirtualCameraSource::GetService(REFGUID guidService, REFIID riid, LPVOID* ppvObject) {
+    if (!ppvObject) return E_POINTER;
+    *ppvObject = nullptr;
+    return MF_E_UNSUPPORTED_SERVICE;
 }
 
 } // namespace flipfaces
