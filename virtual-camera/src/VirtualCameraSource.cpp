@@ -48,6 +48,12 @@ STDMETHODIMP VirtualCameraSource::QueryInterface(REFIID riid, void** ppv) {
         return S_OK;
     }
 
+    if (riid == IID_IMFAttributes) {
+        *ppv = static_cast<IMFAttributes*>(this);
+        AddRef();
+        return S_OK;
+    }
+
     *ppv = nullptr;
     return E_NOINTERFACE;
 }
