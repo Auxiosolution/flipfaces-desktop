@@ -19,7 +19,6 @@ HRESULT VirtualCameraStream::Initialize() {
     hr = MFCreateAttributes(&streamAttributes_, 2);
     if (FAILED(hr)) return hr;
 
-    // Pre-create Global\ shared memory immediately when Frame Server initializes the camera
     EnsureSharedMemoryOpen();
 
     Microsoft::WRL::ComPtr<IMFMediaType> mediaType;
@@ -140,7 +139,6 @@ void VirtualCameraStream::EnsureSharedMemoryOpen() {
         SECURITY_ATTRIBUTES sa = {};
         sa.nLength = sizeof(sa);
         sa.bInheritHandle = FALSE;
-        // Grant Everyone (WD) Generic Read/Write so user-session Electron can write frames
         if (ConvertStringSecurityDescriptorToSecurityDescriptorW(
                 L"D:(A;;GRGW;;;WD)", SDDL_REVISION_1, &sa.lpSecurityDescriptor, nullptr)) {
             hMap_ = CreateFileMappingW(
@@ -158,15 +156,14 @@ void VirtualCameraStream::EnsureSharedMemoryOpen() {
 }
 
 void VirtualCameraStream::FillIdleSlate(uint8_t* dstBgra, uint32_t stride) {
-    // Deep navy slate (#0F172A) with a subtle centered teal status bar when Studio is idle
     for (uint32_t y = 0; y < kFrameHeight; ++y) {
         uint32_t* row = reinterpret_cast<uint32_t*>(dstBgra + y * stride);
         const bool isBar = (y >= kFrameHeight / 2 - 3 && y <= kFrameHeight / 2 + 3);
         for (uint32_t x = 0; x < kFrameWidth; ++x) {
             if (isBar && x >= kFrameWidth / 2 - 120 && x <= kFrameWidth / 2 + 120) {
-                row[x] = 0xFF48B2B0; // FlipFaces teal accent
+                row[x] = 0xFF48B2B0;
             } else {
-                row[x] = 0xFF0F172A; // FlipFaces navy backdrop
+                row[x] = 0xFF0F172A;
             }
         }
     }
