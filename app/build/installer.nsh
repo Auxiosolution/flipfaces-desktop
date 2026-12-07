@@ -1,22 +1,16 @@
 !include "x64.nsh"
 
+!define VCAM_CLSID "{9B3E5E72-4C1A-4D89-B2F1-7A6E3D9C1045}"
+!define VCAM_NAME  "FlipFaces Camera"
+
 !macro customInstall
   ${If} ${RunningX64}
     SetRegView 64
   ${EndIf}
 
-  IfFileExists "$INSTDIR\resources\virtual-camera\FlipFacesCamera.dll" 0 dll_missing
-    DetailPrint "Registering FlipFaces Virtual Camera..."
-    ExecWait '"$WINDIR\System32\regsvr32.exe" /s "$INSTDIR\resources\virtual-camera\FlipFacesCamera.dll"' $0
-    ${If} $0 != 0
-      MessageBox MB_ICONEXCLAMATION|MB_OK "FlipFaces Virtual Camera registration failed (error code: $0)."
-    ${EndIf}
-    Goto done_vcam
-
-  dll_missing:
-    DetailPrint "Warning: FlipFacesCamera.dll not found in $INSTDIR\resources\virtual-camera\"
-
-  done_vcam:
+  WriteRegStr HKLM "Software\Classes\CLSID\${VCAM_CLSID}" "" "${VCAM_NAME}"
+  WriteRegStr HKLM "Software\Classes\CLSID\${VCAM_CLSID}\InprocServer32" "" "$INSTDIR\resources\virtual-camera\FlipFacesCamera.dll"
+  WriteRegStr HKLM "Software\Classes\CLSID\${VCAM_CLSID}\InprocServer32" "ThreadingModel" "Both"
 !macroend
 
 !macro customUnInstall
@@ -24,6 +18,5 @@
     SetRegView 64
   ${EndIf}
 
-  IfFileExists "$INSTDIR\resources\virtual-camera\FlipFacesCamera.dll" 0 +2
-    ExecWait '"$WINDIR\System32\regsvr32.exe" /s /u "$INSTDIR\resources\virtual-camera\FlipFacesCamera.dll"'
+  DeleteRegKey HKLM "Software\Classes\CLSID\${VCAM_CLSID}"
 !macroend
