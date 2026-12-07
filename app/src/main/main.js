@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, shell, Tray, Menu, nativeImage, dialog, ses
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const koffi = require('koffi');
 const { autoUpdater } = require('electron-updater');
 const { VirtualCamSharedMemory, WIDTH, HEIGHT, PAYLOAD_SIZE } = require('./shm-bridge');
 
@@ -18,6 +19,39 @@ let tray = null;
 let isQuitting = false;
 let pendingVerifier = null;
 const shm = new VirtualCamSharedMemory();
+
+// ---------------------------------------------------------------------------
+// 0. Windows 11 Virtual Camera Native Bridge (FlipFacesCamera.dll via koffi)
+// ---------------------------------------------------------------------------
+let startVirtualCameraFn = null;
+let stopVirtualCameraFn = null;
+
+function initVirtualCameraDriver() {
+  if (process.platform !== 'win32' || startVirtualCameraFn) return;
+  try {
+    const dllPath = app.isPackaged
+      ? path.join(process.resourcesPath, 'virtual-camera', 'FlipFacesCamera.dll')
+      : path.join(__dirname, '../../virtual-camera/build/Release/FlipFacesCamera.dll');
+
+    const vcamLib = koffi.load(dllPath);
+    startVirtualCameraFn = vcamLib.func('long __stdcall FlipFaces_StartVirtualCamera()');
+    stopVirtualCameraFn = vcamLib.func('long __stdcall FlipFaces_StopVirtualCamera()');
+
+    const hr = startVirtualCameraFn();
+    console.log('[FlipFaces VCam] Start HRESULT: 0x' + (hr >>> 0).toString(16));
+  } catch (err) {
+    console.error('[FlipFaces VCam] Failed to load/start virtual camera DLL:', err.message);
+  }
+}
+
+function stopVirtualCameraDriver() {
+  if (!stopVirtualCameraFn) return;
+  try {
+    stopVirtualCameraFn();
+  } catch (err) {
+    console.warn('[FlipFaces VCam] Stop warning:', err.message);
+  }
+}
 
 // ---------------------------------------------------------------------------
 // 1. Single-Instance Lock & Deep-Link Protocol (flipfaces://signed-in?code=...)
@@ -273,6 +307,7 @@ function createMainWindow() {
   }
 
   shm.init();
+  initVirtualCameraDriver();
   mainWindow.loadURL(`${APP_ORIGIN}/studio`);
 }
 
@@ -304,6 +339,7 @@ function setupTrayAndMenu() {
       label: 'Quit FlipFaces',
       click: () => {
         isQuitting = true;
+        stopVirtualCameraDriver();
         shm.dispose();
         app.quit();
       },
@@ -331,6 +367,7 @@ function setupTrayAndMenu() {
           accelerator: 'CmdOrCtrl+Q',
           click: () => {
             isQuitting = true;
+            stopVirtualCameraDriver();
             shm.dispose();
             app.quit();
           },
@@ -387,6 +424,7 @@ autoUpdater.on('update-downloaded', (info) => {
   }).then(({ response }) => {
     if (response === 0) {
       isQuitting = true;
+      stopVirtualCameraDriver();
       shm.dispose();
       autoUpdater.quitAndInstall();
     }
@@ -456,11 +494,13 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  stopVirtualCameraDriver();
   shm.dispose();
 });
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
+    stopVirtualCameraDriver();
     shm.dispose();
     app.quit();
   }
